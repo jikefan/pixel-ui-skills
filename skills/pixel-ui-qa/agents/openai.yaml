@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pixel UI QA"
+  short_description: "从HTML原型抽资产算Diff，单屏Default-FAIL盲审UI"
+  default_prompt: "使用 $pixel-ui-qa 先从设计稿/HTML原型抽取资产与CSS Token，再通过DOM样式对账与YIQ感知热力图Diff完成逐屏高保真视觉验收。"

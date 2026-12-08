@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pixel-ui",
+  "version": "0.1.0",
+  "description": "Deterministic pixel-level UI replication, style/DOM parity audit, and single-screen blind visual QA for AI coding agents. 基于热力图 Diff、计算样式对账与单屏 Default-FAIL 盲审的高保真 UI 复刻技能。",
+  "author": {
+    "name": "jikefan",
+    "url": "https://github.com/jikefan"
+  },
+  "homepage": "https://github.com/jikefan/pixel-ui-skills",
+  "repository": "https://github.com/jikefan/pixel-ui-skills",
+  "license": "MIT",
+  "keywords": [
+    "pixel-perfect",
+    "visual-qa",
+    "ui-diff",
+    "frontend",
+    "agent-skills"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Pixel UI QA Skills",
+        "shortDescription": "Deterministic UI parity audit & blind visual QA",
+        "longDescription": "Extract real assets and CSS tokens from HTML prototypes, audit DOM & computed styles via Playwright, compute perceptual YIQ heatmaps & zoned SSIM, and enforce single-screen Default-FAIL blind critique.",
+        "developerName": "jikefan",
+        "category": "Development",
+        "websiteURL": "https://github.com/jikefan/pixel-ui-skills",
+        "supportURL": "https://github.com/jikefan/pixel-ui-skills/issues",
+        "defaultPrompt": [
+          "使用 $pixel-ui-qa 先抽取设计稿资产与样式，再按 DOM 对账和热力图逐屏完成高保真验收。"
+        ]
+      }
+    }
+  }
+}

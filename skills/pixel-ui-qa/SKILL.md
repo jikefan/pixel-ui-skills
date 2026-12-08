@@ -1,0 +1,90 @@
+---
+name: pixel-ui-qa
+description: >-
+  Deterministic pixel-level UI replication, style/DOM parity audit, and independent
+  single-screen blind visual QA workflow for interactive HTML prototypes, design exports,
+  and mobile/web frontends (H5, Hybrid WebView, Mini-Programs, Vue/React/uni-app). Use
+  whenever the user asks for pixel-perfect alignment, 「像素级对齐」「UI 精修」「对比 Demo
+  视觉验收」「还原设计稿」, or after implementing non-trivial UI views.
+user-invocable: true
+---
+
+# Pixel-Level UI Replication & Blind Visual QA
+
+把**交互式 HTML Demo / 设计稿**高保真还原到前端实现的确定性工程与视觉门禁工作流，专治「凭印象脑补 CSS」「私自加冗余控件」「粗糙色块替代贴图」「作者自审走马观花」以及「把原型假刘海写死破坏多端适配」五类高频翻车问题。
+
+## 核心铁律（不可违背）
+
+1. **先抽后写（Extract-First）**：动笔写页面或样式前，必须先运行 [extract_demo_bundle.py](./scripts/extract_demo_bundle.py) 提取真实图片素材、渐变、`backdrop-filter`、阴影和字号，禁止用简陋 CSS 矩形硬画复杂织带/微缩组件/贴图。
+2. **零私加元素（Zero Unrequested Chrome）**：参考稿里没有的底栏、胶囊、角标、虚线框、粗阴影圆底，**默认全部视为 P1 缺陷**，严禁“顺手加上”。
+3. **拟真同构 Fixture（No Dummy Placeholders）**：视觉验收截图禁止使用单字 SVG 几何占位头像或空状态假文案掩盖排版与协调度问题。
+4. **先算 Diff 再看图**：每屏必须运行 [visual_diff_report.py](./scripts/visual_diff_report.py)（YIQ 感知 diff + 分区 SSIM + Top-5 热点框）和 [audit_dom_parity.py](./scripts/audit_dom_parity.py)（真实浏览器计算样式与多余元素对账）。
+5. **独立盲审 + 每次只审 1 屏（Default-FAIL）**：写代码/修 UI 的执行方**严禁给自己签发视觉通过**；必须派独立评审者**每次仅审 1 屏**三联图，按 [aesthetic-critique-checklist.md](./references/aesthetic-critique-checklist.md) 从 `FAIL` 起审直至 `0 P0, 0 P1`。
+6. **多端安全区与宿主胶囊适配（禁止写死 Demo 刘海）**：Demo 里的 `9:41` + 灵动岛高度（常见 `58px`）仅为样机外壳，**严禁**写死成静态 `top: 58px` 或固定占位留白；顶部须由真实 `statusBarHeight`（Web/H5 为 `0`）+ `env(safe-area-inset-top/bottom)` 动态驱动，若接入小程序/超级 App 自定义导航栏，右侧动作须依据胶囊坐标接口（如 `getMenuButtonBoundingClientRect()`）预留安全区；Diff 对比时用 `--crop-ref-top-frac` 裁掉 Demo 状态栏，而不是往业务代码里硬塞假刘海。
+
+---
+
+## 标准执行步骤（5 步闭环）
+
+### Step 1：抽取 Demo 资产与 CSS Token（写代码前）
+
+若源材料是单文件交互 HTML Demo（含 JS 转义内嵌 `SRC_*` 字符串与 base64 图片）：
+
+```bash
+python3 skills/pixel-ui-qa/scripts/extract_demo_bundle.py \
+  --html "/path/to/demo.html" \
+  --out "./scratch/demo_extract" \
+  --max-asset-bytes 25600
+```
+
+检查输出 `tokens_summary.md` 与 `assets_mp_ready/`：
+- 静态包体受限场景（如小程序 `<= 25,600 B` 单图预算）可直接采用 `assets_mp_ready/` 压缩版或走 CDN；
+- 参考 `px -> rpx`（或移动端等比刻度）移植渐变背景、圆角、字号、`backdrop-filter` 与阴影；
+- 如需兼容旧版 WebView（如 iOS 14 Safari），避免 CSS `inset:` 简写，改用 `top / right / bottom / left`。
+
+### Step 2：按参考稿清理实现结构（先减后微调）
+
+对照解出的 `css/*.css` 与 `readable/*.stripped.html`：
+- 删掉参考稿不存在的多余悬浮底栏、厚重胶囊按钮、冗余角标、多余虚线边框；
+- 检查叠加层定位（例如深色卡片内部标题栏应使用绝对定位叠在背景之上，而非挤占流式高度形成色带断层）；
+- 将纹理织带、微缩图标、头像/背景光斑替换为真实抽取素材或多层 CSS 径向渐变。
+
+### Step 3：本地构建并跑通 DOM/样式对账 + 3 联 Diff 图生成
+
+1. 构建或启动本地前端预览服务（参考 [demo-extraction-cookbook.md](./references/demo-extraction-cookbook.md)）。
+2. 对目标页的**每个关键状态**分别运行：
+   - **DOM & 计算样式审计**：
+     ```bash
+     python3 skills/pixel-ui-qa/scripts/audit_dom_parity.py \
+       --ref-url "<ref_url>" --ref-scope ".phone" \
+       --target-url "<target_url>" --out "<screen>_dom_audit.json"
+     ```
+   - **像素级 Diff + 分区 SSIM + Top-5 热点图**：
+     ```bash
+     python3 skills/pixel-ui-qa/scripts/visual_diff_report.py \
+       --ref "<ref_raw.png>" --target "<target_raw.png>" \
+       --auto-trim-bezel --crop-ref-top-frac 0.066 \
+       --out "<screen>_diff_3panel.png" \
+       --metrics-out "<screen>_metrics.json" \
+       --title "<Screen Name>"
+     ```
+
+### Step 4：独立评审者「单屏 Default-FAIL 盲审」
+
+- 调度独立上下文评审者，按 [aesthetic-critique-checklist.md](./references/aesthetic-critique-checklist.md) 逐屏审查。
+- **硬限制**：每次仅检查 **1 屏**（`<screen>_diff_3panel.png` + `<screen>_metrics.json` + `<screen>_dom_audit.json`），禁止一次读多屏走马观花。
+- 结合 Panel 3 中的 `#1..#5` 黄色热点框和 5 区分区 SSIM：只要存在任何 `P0` 或 `P1`，立即打回修复代码 → 重新构建 → 重跑 Step 3，直至 `0 P0, 0 P1`。
+
+### Step 5：多端构建与收敛收尾
+
+全部屏幕达到 `0 P0, 0 P1` 后，跑完工程侧静态检查（lint、资源体积检查、单测、生产构建），再输出每屏最终三联对比图、SSIM / Perceptual Diff % 数据及（如有）人工明确豁免的 `deviations`。
+
+---
+
+## 自带脚本与文档
+
+- [scripts/extract_demo_bundle.py](./scripts/extract_demo_bundle.py)：线性拆解多 MB 单文件 HTML Demo，输出子文档、去重图片、包体压缩建议与 CSS Token 汇总。
+- [scripts/audit_dom_parity.py](./scripts/audit_dom_parity.py)：Playwright 实机采集 DOM 与 `getComputedStyle`，检出冗余控件、断图、占位头像、渐变/毛玻璃退化、硬编码假刘海与胶囊安全区冲突。
+- [scripts/visual_diff_report.py](./scripts/visual_diff_report.py)：去外框、裁状态栏后计算 YIQ 感知像素差、5 区分区 SSIM、Top-5 缺陷热点黄框并拼接三联对比图。
+- [references/aesthetic-critique-checklist.md](./references/aesthetic-critique-checklist.md)：6 维审美批判清单与单屏 Default-FAIL 盲审协议。
+- [references/demo-extraction-cookbook.md](./references/demo-extraction-cookbook.md)：参数细节与多端适配排查手册。
