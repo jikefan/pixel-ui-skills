@@ -1,4 +1,5 @@
 """Deterministic unit tests for extract_demo_bundle, audit_dom_parity rules, and visual_diff_report."""
+
 import base64
 import io
 import json
@@ -49,7 +50,14 @@ class PixelUiToolsTests(unittest.TestCase):
         out_dir = self.work / "extracted"
 
         res = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "extract_demo_bundle.py"), "--html", str(demo_path), "--out", str(out_dir)],
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "extract_demo_bundle.py"),
+                "--html",
+                str(demo_path),
+                "--out",
+                str(out_dir),
+            ],
             capture_output=True,
             text=True,
             check=True,
@@ -66,13 +74,19 @@ class PixelUiToolsTests(unittest.TestCase):
         ref = Image.new("RGB", (400, 880), (20, 20, 20))
         d_ref = ImageDraw.Draw(ref)
         d_ref.rectangle([20, 20, 379, 859], fill=(254, 247, 238))
-        d_ref.rectangle([20, 20, 379, 79], fill=(240, 232, 220))  # simulated status bar (~60/840)
-        d_ref.rectangle([50, 120, 350, 280], fill=(226, 90, 43))  # orange hero card below top bar
+        d_ref.rectangle(
+            [20, 20, 379, 79], fill=(240, 232, 220)
+        )  # simulated status bar (~60/840)
+        d_ref.rectangle(
+            [50, 120, 350, 280], fill=(226, 90, 43)
+        )  # orange hero card below top bar
 
         # Target: clean 360x780 bare H5 without bezel and without simulated status bar
         tgt = Image.new("RGB", (360, 780), (254, 247, 238))
         d_tgt = ImageDraw.Draw(tgt)
-        d_tgt.rectangle([30, 40, 330, 200], fill=(226, 90, 43))  # identical card when aligned without fake notch
+        d_tgt.rectangle(
+            [30, 40, 330, 200], fill=(226, 90, 43)
+        )  # identical card when aligned without fake notch
 
         ref_path = self.work / "ref.png"
         tgt_path = self.work / "tgt.png"
@@ -113,8 +127,21 @@ class PixelUiToolsTests(unittest.TestCase):
         ref = {
             "scopeSize": {"width": 390, "height": 844},
             "scopeBgColor": "rgb(254, 247, 238)",
-            "rootGradients": [{"node": "div.bg", "backgroundImage": "radial-gradient(...)"}],
-            "topControls": [{"node": "button.back", "x": 4, "y": 58, "w": 44, "h": 44, "bg": "rgba(0, 0, 0, 0)", "radius": "0px", "shadow": "none"}],
+            "rootGradients": [
+                {"node": "div.bg", "backgroundImage": "radial-gradient(...)"}
+            ],
+            "topControls": [
+                {
+                    "node": "button.back",
+                    "x": 4,
+                    "y": 58,
+                    "w": 44,
+                    "h": 44,
+                    "bg": "rgba(0, 0, 0, 0)",
+                    "radius": "0px",
+                    "shadow": "none",
+                }
+            ],
             "fixedOrSticky": [],
             "bottomOverlays": [],
             "dashedBordersCount": 0,
@@ -125,9 +152,28 @@ class PixelUiToolsTests(unittest.TestCase):
             "scopeSize": {"width": 390, "height": 844},
             "scopeBgColor": "rgb(254, 247, 238)",
             "rootGradients": [],
-            "topControls": [{"node": "div.back", "x": 12, "y": 54, "w": 36, "h": 36, "bg": "rgb(255, 255, 255)", "radius": "50%", "shadow": "0 2px 8px rgba(0,0,0,.1)"}],
+            "topControls": [
+                {
+                    "node": "div.back",
+                    "x": 12,
+                    "y": 54,
+                    "w": 36,
+                    "h": 36,
+                    "bg": "rgb(255, 255, 255)",
+                    "radius": "50%",
+                    "shadow": "0 2px 8px rgba(0,0,0,.1)",
+                }
+            ],
             "fixedOrSticky": [],
-            "bottomOverlays": [{"node": "div.extra-bar", "text": "Extra", "yTop": 780, "h": 64, "w": 390}],
+            "bottomOverlays": [
+                {
+                    "node": "div.extra-bar",
+                    "text": "Extra",
+                    "yTop": 780,
+                    "h": 64,
+                    "w": 390,
+                }
+            ],
             "dashedBordersCount": 1,
             "blurredCount": 0,
             "brokenImagesCount": 0,
@@ -142,6 +188,139 @@ class PixelUiToolsTests(unittest.TestCase):
         self.assertIn("missing_glassmorphism", categories)
         self.assertIn("hardcoded_demo_notch_padding", categories)
         self.assertIn("placeholder_fixture", categories)
+
+    def test_audit_dom_parity_reports_wrapped_broken_images_and_symmetric_bottom_overlay(
+        self,
+    ):
+        ref = {
+            "scopeSize": {"width": 390, "height": 844},
+            "scopeBgColor": "rgb(254, 247, 238)",
+            "rootGradients": [],
+            "topControls": [],
+            "fixedOrSticky": [],
+            "bottomOverlays": [
+                {
+                    "node": "div.floating-pill",
+                    "text": "+ Add",
+                    "yTop": 768,
+                    "h": 48,
+                    "w": 140,
+                }
+            ],
+            "dashedBordersCount": 0,
+            "blurredCount": 0,
+            "brokenImagesCount": 0,
+            "dummySvgAvatarsCount": 0,
+            "canvases": [],
+        }
+        target = {
+            "scopeSize": {"width": 390, "height": 844},
+            "scopeBgColor": "rgb(254, 247, 238)",
+            "rootGradients": [],
+            "topControls": [],
+            "fixedOrSticky": [],
+            "bottomOverlays": [
+                {
+                    "node": "uni-view.floating-pill",
+                    "text": "+ Add",
+                    "yTop": 768,
+                    "h": 48,
+                    "w": 140,
+                }
+            ],
+            "dashedBordersCount": 0,
+            "blurredCount": 0,
+            "brokenImagesCount": 2,
+            "brokenImages": [
+                {
+                    "node": "uni-image.broken-card",
+                    "broken": True,
+                    "reason": "broken_wrapped_img",
+                    "isSvgData": False,
+                    "w": 120,
+                    "h": 90,
+                    "naturalW": 0,
+                    "naturalH": 0,
+                },
+                {
+                    "node": "uni-image.empty-card",
+                    "broken": True,
+                    "reason": "empty_wrapped_image",
+                    "isSvgData": False,
+                    "w": 120,
+                    "h": 90,
+                    "naturalW": 0,
+                    "naturalH": 0,
+                },
+            ],
+            "dummySvgAvatarsCount": 0,
+            "canvases": [],
+        }
+        findings = audit_dom_parity.compare_inventories(ref, target)
+        categories = {f["category"] for f in findings}
+        self.assertNotIn("unrequested_chrome", categories)
+        broken_findings = [f for f in findings if f["category"] == "broken_assets"]
+        self.assertEqual(len(broken_findings), 1)
+        self.assertEqual(broken_findings[0]["severity"], "P0")
+        self.assertIn("broken_wrapped_img", broken_findings[0]["detail"])
+        self.assertIn("empty_wrapped_image", broken_findings[0]["detail"])
+
+    def test_audit_dom_parity_keeps_isolated_contexts_and_uni_image_checks(self):
+        source = (SCRIPTS_DIR / "audit_dom_parity.py").read_text(encoding="utf-8")
+        self.assertIn("def run_isolated_collect(", source)
+        self.assertIn("browser.new_context(", source)
+        self.assertIn("context.close()", source)
+        self.assertIn("uni-image", audit_dom_parity.DOM_AUDIT_JS)
+        self.assertIn("broken_wrapped_img", audit_dom_parity.DOM_AUDIT_JS)
+        self.assertIn("empty_wrapped_image", audit_dom_parity.DOM_AUDIT_JS)
+        self.assertIn("renderedImagesCount", audit_dom_parity.DOM_AUDIT_JS)
+        self.assertIn("brokenImages", audit_dom_parity.DOM_AUDIT_JS)
+        self.assertIn("cs.position === 'absolute'", audit_dom_parity.DOM_AUDIT_JS)
+
+        contexts = []
+
+        class _FakePage:
+            def __init__(self, ctx):
+                self.ctx = ctx
+
+            def goto(self, url, **_kwargs):
+                self.ctx.urls.append(url)
+
+            def wait_for_timeout(self, _ms):
+                pass
+
+            def evaluate(self, _js, opts):
+                return {"urls": list(self.ctx.urls), "scope": opts.get("scope")}
+
+        class _FakeContext:
+            def __init__(self, viewport):
+                self.viewport = viewport
+                self.urls = []
+                self.closed = False
+
+            def new_page(self):
+                return _FakePage(self)
+
+            def close(self):
+                self.closed = True
+
+        class _FakeBrowser:
+            def new_context(self, **kwargs):
+                ctx = _FakeContext(kwargs)
+                contexts.append(ctx)
+                return ctx
+
+        browser = _FakeBrowser()
+        ref_res = audit_dom_parity.run_isolated_collect(
+            browser, "https://example.com/ref", ".phone", None, 10, 390, 844
+        )
+        tgt_res = audit_dom_parity.run_isolated_collect(
+            browser, "https://example.com/tgt", None, None, 10, 390, 844
+        )
+        self.assertEqual(len(contexts), 2)
+        self.assertTrue(all(ctx.closed for ctx in contexts))
+        self.assertEqual(ref_res["urls"], ["https://example.com/ref"])
+        self.assertEqual(tgt_res["urls"], ["https://example.com/tgt"])
 
 
 if __name__ == "__main__":

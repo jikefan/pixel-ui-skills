@@ -54,10 +54,10 @@ python3 skills/pixel-ui-qa/scripts/audit_dom_parity.py \
   --out screen_dom_audit.json
 ```
 
-默认检出 10 类常见结构性退化：
-- `broken_assets`（`naturalWidth === 0` 的断图）
+默认检出 11 类常见结构性退化：
+- `broken_assets`（包括传统 `<img>` `naturalWidth === 0`，以及 `<uni-image>` 等包装组件内部 `opacity: 0` 断图或无背景图/无有效 `<img>` 的纯白空框 `empty_wrapped_image`）
 - `placeholder_fixture`（单字 SVG 占位头像）
-- `unrequested_chrome`（多出来的底栏浮层 / 顶栏控件膨胀）
+- `unrequested_chrome`（多出来的底栏浮层 / 顶栏控件膨胀；已对 `--ref-scope` 内 `position: absolute` 且具实体表面的悬浮底栏做对称收录与去重）
 - `sticky_bar_bloat`（吸顶/固定条高度超出参考稿 `>16px`）
 - `topnav_chrome_mismatch`（把极简透明图标套成了白圆/黑胶囊）
 - `unrequested_dashed_box`（多余虚线框）
@@ -66,3 +66,18 @@ python3 skills/pixel-ui-qa/scripts/audit_dom_parity.py \
 - `hardcoded_demo_notch_padding`（H5 下顶栏仍被硬编码顶部偏移压低）
 - `mp_capsule_clearance_check`（提示右侧超距控件在小程序端的原生胶囊避让检查）
 - `dim_canvas_render`（Canvas 亮像素与平均亮度明显低于参考稿）
+
+---
+
+## 4. 契约同构数据源、状态隔离与常见框架坑排查
+
+在视觉评审把布局差异归为代码 Bug 之前，先排除以下 3 类常见假阴性/假阳性：
+
+1. **先查消费契约，再构造同构 Mock（避免改坏正确代码）**：
+   - Demo HTML 只是精装修单态参考，真实组件应保证**同等输入下与 Demo 结构/视觉 1:1 一致**；
+   - 若某屏出现卡片顺序不对、缺失卡片、条目总数少于 Demo 或时间/倒计时空缺，**先读前端组件和 Model 实际读取的字段键名、时间格式与默认序**，核对是否只是预览 Mock 漏键/拼错键名，禁止为迁就残缺 Mock 反向修改原本正确的默认排序或数据结构；
+   - 若确属合法动态数据条数不同或已确认的 PRD 调整，先在 `deviations` 中剥离高度/条目数差异，再核查每个组件单体是否精确还原。
+2. **一态一干净上下文（防连续切路由残留）**：
+   - 复用同一 Tab 或同页 query 切换 `owner -> stage1 -> stage3 -> edit` 抓图前，必须先跳 `about:blank` 清理或新建独立浏览器 Context，防止前一状态的卡片或编辑器 DOM 节点残留在页面中（`audit_dom_parity.py` 默认分别打开独立 Context 采集 Reference 与 Target）。
+3. **构建后排查跨组件样式隔离（`blurredCount === 0` 常见根因）**：
+   - Vue / UniApp 编译时可能给看似未标 `scoped` 或引入公共 SCSS 的父组件样式加上 `[data-v-*]` 属性选择器，导致 `.glass`、`backdrop-filter` 或主题覆盖规则无法穿透子组件；发现 `blurredCount === 0` 或渐变丢失时，直接搜索构建产物 CSS 验证最终选择器作用域。

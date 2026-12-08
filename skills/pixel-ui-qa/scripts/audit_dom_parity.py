@@ -102,23 +102,42 @@ DOM_AUDIT_JS = r"""
       });
     }
 
+    const blurVal = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
+    const hasFloatingSurface =
+      cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+      blurVal !== 'none' ||
+      cs.boxShadow !== 'none';
+    const isBottomPosition =
+      cs.position === 'fixed' ||
+      cs.position === 'sticky' ||
+      (Boolean(opts.scope) && cs.position === 'absolute' && hasFloatingSurface);
     const isViewportBottomOverlay =
-      (cs.position === 'fixed' || cs.position === 'sticky') &&
+      isBottomPosition &&
       yTop >= scopeH - 160 &&
       yBot <= scopeH + 40 &&
       r.height >= 36 &&
-      r.width >= 160 &&
+      r.width >= 120 &&
       txt.length > 0;
     if (isViewportBottomOverlay) {
-      bottomControls.push({
-        node: shortClass(el),
-        text: txt,
-        yTop: Math.round(yTop),
-        h: Math.round(r.height),
-        w: Math.round(r.width),
-        bg: cs.backgroundColor,
-        blur: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
-      });
+      const roundedYTop = Math.round(yTop);
+      const roundedHeight = Math.round(r.height);
+      const isDuplicateBottom = bottomControls.some(
+        (existing) =>
+          existing.text === txt &&
+          Math.abs(existing.yTop - roundedYTop) <= 6 &&
+          Math.abs(existing.h - roundedHeight) <= 10
+      );
+      if (!isDuplicateBottom) {
+        bottomControls.push({
+          node: shortClass(el),
+          text: txt,
+          yTop: roundedYTop,
+          h: roundedHeight,
+          w: Math.round(r.width),
+          bg: cs.backgroundColor,
+          blur: blurVal,
+        });
+      }
     }
 
     if (cs.borderStyle === 'dashed' || cs.borderTopStyle === 'dashed' || cs.borderBottomStyle === 'dashed') {
@@ -135,23 +154,71 @@ DOM_AUDIT_JS = r"""
     }
   }
 
+  const brokenImageHosts = new Set();
   for (const img of scope.querySelectorAll('img')) {
-    if (!isVisible(img)) continue;
-    const src = img.currentSrc || img.getAttribute('src') || '';
-    const r = img.getBoundingClientRect();
+    const host = img.closest('uni-image, picture');
+    if (!(host ? isVisible(host) : isVisible(img))) continue;
+    const rawAttrSrc = (img.getAttribute('src') || '').trim();
+    const src = img.currentSrc || rawAttrSrc;
+    const boxRect = (host || img).getBoundingClientRect();
     const isSvgData = src.startsWith('data:image/svg+xml');
-    if (isSvgData && r.width >= 32 && r.height >= 32 && !src.includes('stroke')) {
-      dummySvgPlaceholders.push({ node: shortClass(img), w: Math.round(r.width), h: Math.round(r.height), srcPreview: src.slice(0, 90) });
+    if (isSvgData && boxRect.width >= 32 && boxRect.height >= 32 && !src.includes('stroke')) {
+      dummySvgPlaceholders.push({
+        node: shortClass(host || img),
+        w: Math.round(boxRect.width),
+        h: Math.round(boxRect.height),
+        srcPreview: src.slice(0, 90),
+      });
     }
-    images.push({
-      node: shortClass(img),
-      broken: img.complete && img.naturalWidth === 0,
-      isSvgData,
-      w: Math.round(r.width),
-      h: Math.round(r.height),
-      naturalW: img.naturalWidth,
-      naturalH: img.naturalHeight,
-    });
+    if (!host || rawAttrSrc.length > 0) {
+      const isBroken = img.complete && img.naturalWidth === 0;
+      images.push({
+        node: shortClass(host || img),
+        broken: isBroken,
+        reason: isBroken ? (host ? 'broken_wrapped_img' : 'broken_img') : '',
+        isSvgData,
+        w: Math.round(boxRect.width),
+        h: Math.round(boxRect.height),
+        naturalW: img.naturalWidth,
+        naturalH: img.naturalHeight,
+      });
+      if (host && isBroken) {
+        brokenImageHosts.add(host);
+      }
+    }
+  }
+
+  const hasBgUrlOrGradient = (el) => {
+    const cs = getComputedStyle(el);
+    const bg = cs.backgroundImage;
+    return Boolean(
+      bg &&
+        bg !== 'none' &&
+        bg !== 'initial' &&
+        (bg.includes('url(') || bg.includes('gradient'))
+    );
+  };
+  for (const uniImg of scope.querySelectorAll('uni-image')) {
+    if (!isVisible(uniImg) || brokenImageHosts.has(uniImg)) continue;
+    const r = uniImg.getBoundingClientRect();
+    if (r.width < 16 || r.height < 16) continue;
+    const hasRenderedImg = Array.from(uniImg.querySelectorAll('img')).some(
+      (img) => img.complete && img.naturalWidth > 0
+    );
+    const hasRenderedBg =
+      hasBgUrlOrGradient(uniImg) || Array.from(uniImg.querySelectorAll('*')).some(hasBgUrlOrGradient);
+    if (!hasRenderedImg && !hasRenderedBg) {
+      images.push({
+        node: shortClass(uniImg),
+        broken: true,
+        reason: 'empty_wrapped_image',
+        isSvgData: false,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        naturalW: 0,
+        naturalH: 0,
+      });
+    }
   }
 
   for (const cv of scope.querySelectorAll('canvas')) {
@@ -198,6 +265,8 @@ DOM_AUDIT_JS = r"""
     blurredCount: blurredNodes.length,
     gradientsCount: gradients.length,
     brokenImagesCount: images.filter((i) => i.broken).length,
+    brokenImages: images.filter((i) => i.broken).slice(0, 10),
+    renderedImagesCount: images.length,
     dummySvgAvatarsCount: dummySvgPlaceholders.length,
     dummySvgPlaceholders: dummySvgPlaceholders.slice(0, 6),
     canvases,
@@ -207,12 +276,23 @@ DOM_AUDIT_JS = r"""
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Audit DOM & CSS parity between Reference and Target UI.")
-    parser.add_argument("--ref-url", help="Reference HTML/Demo URL (http:// or file://).")
+    parser = argparse.ArgumentParser(
+        description="Audit DOM & CSS parity between Reference and Target UI."
+    )
+    parser.add_argument(
+        "--ref-url", help="Reference HTML/Demo URL (http:// or file://)."
+    )
     parser.add_argument("--ref-frame", help="Optional iframe selector inside ref-url.")
-    parser.add_argument("--ref-scope", help="Optional CSS container selector inside Reference (e.g. .phone).")
-    parser.add_argument("--target-url", required=True, help="Target web/H5 URL to audit.")
-    parser.add_argument("--target-scope", help="Optional CSS container selector inside Target.")
+    parser.add_argument(
+        "--ref-scope",
+        help="Optional CSS container selector inside Reference (e.g. .phone).",
+    )
+    parser.add_argument(
+        "--target-url", required=True, help="Target web/H5 URL to audit."
+    )
+    parser.add_argument(
+        "--target-scope", help="Optional CSS container selector inside Target."
+    )
     parser.add_argument("--viewport-width", type=int, default=390)
     parser.add_argument("--viewport-height", type=int, default=844)
     parser.add_argument(
@@ -221,12 +301,16 @@ def parse_args() -> argparse.Namespace:
         default=104,
         help="Right-side clearance width in px to flag potential mini-program capsule collisions.",
     )
-    parser.add_argument("--wait-ms", type=int, default=1500, help="Post-load settle delay in ms.")
+    parser.add_argument(
+        "--wait-ms", type=int, default=1500, help="Post-load settle delay in ms."
+    )
     parser.add_argument("--out", help="Optional output JSON report path.")
     return parser.parse_args()
 
 
-def collect_inventory(page, url: str, scope_sel: str | None, frame_sel: str | None, wait_ms: int) -> dict[str, Any]:
+def collect_inventory(
+    page, url: str, scope_sel: str | None, frame_sel: str | None, wait_ms: int
+) -> dict[str, Any]:
     target_url = url
     if "://" not in target_url and Path(target_url).exists():
         target_url = Path(target_url).resolve().as_uri()
@@ -247,14 +331,20 @@ def collect_inventory(page, url: str, scope_sel: str | None, frame_sel: str | No
     return eval_ctx.evaluate(DOM_AUDIT_JS, {"scope": scope_sel})
 
 
-def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_safe_px: int = 104) -> list[dict[str, str]]:
+def compare_inventories(
+    ref: dict[str, Any], target: dict[str, Any], capsule_safe_px: int = 104
+) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
 
     def add(sev: str, category: str, msg: str) -> None:
         findings.append({"severity": sev, "category": category, "detail": msg})
 
     if target.get("brokenImagesCount", 0) > 0:
-        add("P0", "broken_assets", f"Target has {target['brokenImagesCount']} broken <img> elements (naturalWidth == 0).")
+        broken_preview = target.get("brokenImages", [])[:5]
+        detail = f"Target has {target['brokenImagesCount']} broken <img> elements (naturalWidth == 0)."
+        if broken_preview:
+            detail += f" Details: {broken_preview}"
+        add("P0", "broken_assets", detail)
 
     if target.get("dummySvgAvatarsCount", 0) > ref.get("dummySvgAvatarsCount", 0):
         add(
@@ -286,7 +376,9 @@ def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_saf
         ),
         default=0,
     )
-    if tgt_sticky_max_h > 0 and (ref_sticky_max_h == 0 or tgt_sticky_max_h > ref_sticky_max_h + 16):
+    if tgt_sticky_max_h > 0 and (
+        ref_sticky_max_h == 0 or tgt_sticky_max_h > ref_sticky_max_h + 16
+    ):
         add(
             "P1",
             "sticky_bar_bloat",
@@ -300,11 +392,15 @@ def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_saf
             f"Target TopNav has {len(target['topControls'])} controls vs {len(ref.get('topControls', []))} in Reference.",
         )
 
-    ref_has_flat_nav = any(c["bg"] == "rgba(0, 0, 0, 0)" and c["radius"] == "0px" for c in ref.get("topControls", []))
+    ref_has_flat_nav = any(
+        c["bg"] == "rgba(0, 0, 0, 0)" and c["radius"] == "0px"
+        for c in ref.get("topControls", [])
+    )
     tgt_boxed_nav = [
         c
         for c in target.get("topControls", [])
-        if c["bg"] != "rgba(0, 0, 0, 0)" and (c["radius"] != "0px" or c["shadow"] != "none")
+        if c["bg"] != "rgba(0, 0, 0, 0)"
+        and (c["radius"] != "0px" or c["shadow"] != "none")
     ]
     if ref_has_flat_nav and tgt_boxed_nav:
         add(
@@ -320,7 +416,10 @@ def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_saf
             f"Target has {target['dashedBordersCount']} dashed border elements vs {ref.get('dashedBordersCount', 0)} in Reference.",
         )
 
-    if len(ref.get("rootGradients", [])) > 0 and len(target.get("rootGradients", [])) == 0:
+    if (
+        len(ref.get("rootGradients", [])) > 0
+        and len(target.get("rootGradients", [])) == 0
+    ):
         add(
             "P1",
             "flat_background_downgrade",
@@ -347,7 +446,9 @@ def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_saf
             f"Target places top-right controls at x_end > {tgt_w - capsule_safe_px}px: {top_right_controls[:2]}. Verify host capsule clearance (e.g. getMenuButtonBoundingClientRect()) on mini-program/super-app builds.",
         )
 
-    min_nav_y = min((c["y"] for c in target.get("topControls", []) if c["h"] >= 20), default=0)
+    min_nav_y = min(
+        (c["y"] for c in target.get("topControls", []) if c["h"] >= 20), default=0
+    )
     if min_nav_y >= 46:
         add(
             "P1",
@@ -371,6 +472,27 @@ def compare_inventories(ref: dict[str, Any], target: dict[str, Any], capsule_saf
     return findings
 
 
+def run_isolated_collect(
+    browser,
+    url: str,
+    scope_sel: str | None,
+    frame_sel: str | None,
+    wait_ms: int,
+    viewport_width: int,
+    viewport_height: int,
+) -> dict[str, Any]:
+    """Collect inventory in a dedicated browser context to avoid shared storage or SPA state."""
+    context = browser.new_context(
+        viewport={"width": viewport_width, "height": viewport_height},
+        device_scale_factor=2,
+    )
+    try:
+        page = context.new_page()
+        return collect_inventory(page, url, scope_sel, frame_sel, wait_ms)
+    finally:
+        context.close()
+
+
 def main() -> int:
     from playwright.sync_api import sync_playwright
 
@@ -378,20 +500,35 @@ def main() -> int:
     report: dict[str, Any] = {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        context = browser.new_context(
-            viewport={"width": args.viewport_width, "height": args.viewport_height},
-            device_scale_factor=2,
-        )
-        page = context.new_page()
-        ref_inv = None
-        if args.ref_url:
-            ref_inv = collect_inventory(page, args.ref_url, args.ref_scope, args.ref_frame, args.wait_ms)
-            report["reference"] = ref_inv
-        tgt_inv = collect_inventory(page, args.target_url, args.target_scope, None, args.wait_ms)
-        report["target"] = tgt_inv
-        if ref_inv is not None:
-            report["findings"] = compare_inventories(ref_inv, tgt_inv, args.capsule_safe_px)
-        browser.close()
+        try:
+            ref_inv = None
+            if args.ref_url:
+                ref_inv = run_isolated_collect(
+                    browser,
+                    args.ref_url,
+                    args.ref_scope,
+                    args.ref_frame,
+                    args.wait_ms,
+                    args.viewport_width,
+                    args.viewport_height,
+                )
+                report["reference"] = ref_inv
+            tgt_inv = run_isolated_collect(
+                browser,
+                args.target_url,
+                args.target_scope,
+                None,
+                args.wait_ms,
+                args.viewport_width,
+                args.viewport_height,
+            )
+            report["target"] = tgt_inv
+            if ref_inv is not None:
+                report["findings"] = compare_inventories(
+                    ref_inv, tgt_inv, args.capsule_safe_px
+                )
+        finally:
+            browser.close()
 
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.out:

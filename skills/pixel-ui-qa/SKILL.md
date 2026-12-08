@@ -11,13 +11,13 @@ user-invocable: true
 
 # Pixel-Level UI Replication & Blind Visual QA
 
-把**交互式 HTML Demo / 设计稿**高保真还原到前端实现的确定性工程与视觉门禁工作流，专治「凭印象脑补 CSS」「私自加冗余控件」「粗糙色块替代贴图」「作者自审走马观花」以及「把原型假刘海写死破坏多端适配」五类高频翻车问题。
+把**交互式 HTML Demo / 设计稿**高保真还原到前端实现的确定性工程与视觉门禁工作流，专治「凭印象脑补 CSS」「私自加冗余控件」「粗糙色块替代贴图」「作者自审走马观花」「把原型假刘海写死破坏多端适配」以及「测试数据源契约不同或切页残留误当 UI 缺陷」六类高频翻车问题。
 
 ## 核心铁律（不可违背）
 
 1. **先抽后写（Extract-First）**：动笔写页面或样式前，必须先运行 [extract_demo_bundle.py](./scripts/extract_demo_bundle.py) 提取真实图片素材、渐变、`backdrop-filter`、阴影和字号，禁止用简陋 CSS 矩形硬画复杂织带/微缩组件/贴图。
 2. **零私加元素（Zero Unrequested Chrome）**：参考稿里没有的底栏、胶囊、角标、虚线框、粗阴影圆底，**默认全部视为 P1 缺陷**，严禁“顺手加上”。
-3. **拟真同构 Fixture（No Dummy Placeholders）**：视觉验收截图禁止使用单字 SVG 几何占位头像或空状态假文案掩盖排版与协调度问题。
+3. **契约同构 Fixture 与干净状态（Schema-Exact Parity & State Isolation）**：Demo 只是精装修单态参考样板，真实实现要做到**同等输入下每个单组件结构、比例、材质与 Demo 1:1 一致**。视觉抓图不仅禁止单字 SVG 占位头像或空文案，还必须先对照组件实际消费字段名、枚举态、列表条数与真图资源构造 1:1 同构数据源；切换路由状态抓图前必须清空上下文（`about:blank` / 独立 Context）。严禁把 Mock 缺字段/条目数不同误当界面缺陷去反向魔改本就正确的 Model 逻辑，也禁止把合法 `deviations` 混为 P0/P1；须先剥离数据源差异，再判组件 UI 缺陷。
 4. **先算 Diff 再看图**：每屏必须运行 [visual_diff_report.py](./scripts/visual_diff_report.py)（YIQ 感知 diff + 分区 SSIM + Top-5 热点框）和 [audit_dom_parity.py](./scripts/audit_dom_parity.py)（真实浏览器计算样式与多余元素对账）。
 5. **独立盲审 + 每次只审 1 屏（Default-FAIL）**：写代码/修 UI 的执行方**严禁给自己签发视觉通过**；必须派独立评审者**每次仅审 1 屏**三联图，按 [aesthetic-critique-checklist.md](./references/aesthetic-critique-checklist.md) 从 `FAIL` 起审直至 `0 P0, 0 P1`。
 6. **多端安全区与宿主胶囊适配（禁止写死 Demo 刘海）**：Demo 里的 `9:41` + 灵动岛高度（常见 `58px`）仅为样机外壳，**严禁**写死成静态 `top: 58px` 或固定占位留白；顶部须由真实 `statusBarHeight`（Web/H5 为 `0`）+ `env(safe-area-inset-top/bottom)` 动态驱动，若接入小程序/超级 App 自定义导航栏，右侧动作须依据胶囊坐标接口（如 `getMenuButtonBoundingClientRect()`）预留安全区；Diff 对比时用 `--crop-ref-top-frac` 裁掉 Demo 状态栏，而不是往业务代码里硬塞假刘海。
@@ -51,7 +51,9 @@ python3 skills/pixel-ui-qa/scripts/extract_demo_bundle.py \
 
 ### Step 3：本地构建并跑通 DOM/样式对账 + 3 联 Diff 图生成
 
-1. 构建或启动本地前端预览服务（参考 [demo-extraction-cookbook.md](./references/demo-extraction-cookbook.md)）。
+1. 构建或启动本地前端预览服务（参考 [demo-extraction-cookbook.md](./references/demo-extraction-cookbook.md)），并确认两项前提：
+   - 预览数据已对齐目标组件消费的精确字段名、完整列表条目数与真实资源，不同状态抓图前经过 `about:blank` 或独立浏览器 Context 彻底清状态；
+   - 若遇到局部样式未生效（如 `blurredCount === 0` 或包装图片容器 `<uni-image>` 渲染空白），优先排查框架 `scoped` `[data-v-*]` 编译隔离以及封装 `<img>` 实机渲染状态，不要仅凭肉眼猜原因。
 2. 对目标页的**每个关键状态**分别运行：
    - **DOM & 计算样式审计**：
      ```bash
@@ -73,7 +75,7 @@ python3 skills/pixel-ui-qa/scripts/extract_demo_bundle.py \
 
 - 调度独立上下文评审者，按 [aesthetic-critique-checklist.md](./references/aesthetic-critique-checklist.md) 逐屏审查。
 - **硬限制**：每次仅检查 **1 屏**（`<screen>_diff_3panel.png` + `<screen>_metrics.json` + `<screen>_dom_audit.json`），禁止一次读多屏走马观花。
-- 结合 Panel 3 中的 `#1..#5` 黄色热点框和 5 区分区 SSIM：只要存在任何 `P0` 或 `P1`，立即打回修复代码 → 重新构建 → 重跑 Step 3，直至 `0 P0, 0 P1`。
+- 结合 Panel 3 中的 `#1..#5` 黄色热点框和 5 区分区 SSIM：先核查所有差异中是否存在「Mock 缺字段/条目数不同或已获批的 `deviations`」，剥离数据源假警报；余下任何 `P0` 或 `P1`（含单组件结构、尺寸、间距、材质、渐变与适配缺陷），立即打回修复代码 → 重新构建 → 重跑 Step 3，直至 `0 P0, 0 P1`。
 
 ### Step 5：多端构建与收敛收尾
 
