@@ -106,8 +106,8 @@ def trim_outer_bezel(img: Image.Image) -> Image.Image:
 
     corner_rgb = arr[0, 0, :].astype(np.float32)
 
-    def scan_edge(axis: int, reverse: bool) -> tuple[int, bool, bool]:
-        limit = max_y if axis == 0 else max_x
+    def scan_edge(axis: int, reverse: bool, custom_limit: int | None = None) -> tuple[int, bool, bool]:
+        limit = custom_limit if custom_limit is not None else (max_y if axis == 0 else max_x)
         total = h if axis == 0 else w
         hit_dark = False
         idx = 0
@@ -133,7 +133,28 @@ def trim_outer_bezel(img: Image.Image) -> Image.Image:
     right_edge, r_dark, r_margin = scan_edge(1, True)
 
     has_dark_ring = sum([t_dark, b_dark, l_dark, r_dark]) >= 3
-    has_all_side_margin = all([t_margin, b_margin, l_margin, r_margin])
+
+    def has_perimeter_step(axis: int, pos: int) -> bool:
+        if pos <= 0 or pos >= (h if axis == 0 else w):
+            return False
+        strip = arr[pos, w // 6 : (5 * w) // 6, :] if axis == 0 else arr[h // 6 : (5 * h) // 6, pos, :]
+        diff_ratio = float((np.abs(strip - corner_rgb).max(axis=1) >= 4.0).mean())
+        return diff_ratio >= 0.70
+
+    has_top_lr_box = (
+        all([t_margin, l_margin, r_margin])
+        and has_perimeter_step(0, min(h - 1, top_edge + 3))
+        and has_perimeter_step(1, min(w - 1, left_edge + 3))
+        and has_perimeter_step(1, max(0, w - right_edge - 4))
+    )
+    if has_top_lr_box and not b_dark and bot_edge >= max_y:
+        bot_edge, b_dark, b_margin = scan_edge(0, True, int(h * 0.25))
+
+    has_all_side_margin = (
+        has_top_lr_box
+        and b_margin
+        and has_perimeter_step(0, max(0, h - bot_edge - 4))
+    )
     if not (has_dark_ring or has_all_side_margin):
         return img
 
